@@ -242,6 +242,7 @@ def build_parser():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "Inline REPL commands: help, clear, memory, history, status, explain, exit\n"
+            "Conversation: hi, thanks, what time is it, what is 12 * 7, tell me a joke\n"
             "Creation: make me a website, make me a game, create a script\n"
             "Project: project view, project status, project clear\n"
             "Checkpoint: checkpoint, rollback, changes, diff <path>\n"
@@ -268,6 +269,8 @@ def build_parser():
     p.add_argument("--no-color", action="store_true", help="Disable colored output")
     p.add_argument("--no-memory", action="store_true", help="Disable conversation memory storage")
     p.add_argument("--json", action="store_true", help="Output results as JSON (non-interactive)")
+    p.add_argument("--no-browser", action="store_true",
+                   help="Never open links in a web browser; print them instead")
     return p
 
 
@@ -303,8 +306,16 @@ REPL commands:
   diff <path>          Show file diff against checkpoint
   history              Show recent conversation history
   status               Show workspace and capability status
-  explain <prompt>     Show how the local brain classifies a prompt
-  exit, quit           Exit the REPL
+  explain <prompt>     Show how ALLINAGENT understands a prompt
+  exit, quit, bye      Exit the REPL
+
+Conversation:
+  hi, thanks, how are you    Talk naturally; casual wording and typos are understood
+  what time is it            Time and date
+  what is 12 * 7             Quick arithmetic
+  tell me a joke             A programmer joke
+  recommend some songs       Song picks (try chill, focus, rock...)
+  what did I just ask        Recall recent questions
 
 Creation commands:
   make me a website    Create a website (requires --allow-write)
@@ -370,7 +381,7 @@ def run_repl(agent: Agent, colors: Colors, version: str = __version__) -> int:
         lower = prompt.lower()
 
         # --- Inline REPL commands ---
-        if lower in ("exit", "quit"):
+        if lower.rstrip("!. ") in ("exit", "quit", "bye", "goodbye", "bye bye"):
             print(c.dim("  Goodbye."))
             break
 
@@ -455,7 +466,7 @@ def run_repl(agent: Agent, colors: Colors, version: str = __version__) -> int:
                 print(c.yellow("  Usage: explain <prompt>"))
                 print(c.dim("  Example: explain read file README.md"))
             else:
-                print(agent.local_brain.explain_intent(target))
+                print(agent.explain(target))
             continue
 
         # --- Pass to the agent ---
@@ -562,6 +573,8 @@ def main():
         agent.memory_enabled = False
     else:
         agent.memory_enabled = True
+    if args.no_browser:
+        agent.open_links = False
 
     # Interactive mode or no prompt -> REPL
     if args.interactive or not args.prompt:

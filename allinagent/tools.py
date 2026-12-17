@@ -40,6 +40,12 @@ class WorkspaceTools:
             if any(part in IGNORED for part in rel.parts): continue
             if path.is_file(): yield path
 
+    def _is_agent_data(self,path:Path)->bool:
+        """True for ALLINAGENT's own memory and checkpoint files, which searches skip."""
+        try: rel=path.relative_to(self.workspace)
+        except ValueError: return False
+        return rel.parts[:1]==(".allinagent",) or rel.name==".allinagent-memory.json"
+
     def _is_text(self,path:Path)->bool:
         if path.suffix.lower() in TEXT_EXTENSIONS or path.name in {"Dockerfile","Makefile","LICENSE",".env.example"}: return True
         try: return b"\0" not in path.read_bytes()[:4096]
@@ -102,6 +108,7 @@ class WorkspaceTools:
         if not q: return "SEARCH: provide non-empty text."
         matches=[]; skipped=0
         for p in self._iter_files():
+            if self._is_agent_data(p): continue
             try:
                 if p.stat().st_size>MAX_SEARCH_FILE_BYTES or not self._is_text(p): skipped+=1; continue
                 lines=p.read_text(encoding="utf-8",errors="replace").splitlines()
@@ -118,6 +125,7 @@ class WorkspaceTools:
         except re.error as exc: return f"GREP ERROR: invalid regular expression: {exc}"
         out=[]
         for p in self._iter_files():
+            if self._is_agent_data(p): continue
             try:
                 if p.stat().st_size>MAX_SEARCH_FILE_BYTES or not self._is_text(p): continue
                 lines=p.read_text(encoding="utf-8",errors="replace").splitlines()

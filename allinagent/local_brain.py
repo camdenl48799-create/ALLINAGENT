@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from typing import Callable
 
 from .tools import WorkspaceTools
@@ -34,10 +35,26 @@ class PlanStep:
     action: Callable[[], str]
 
 
+# Commands offered as "Did you mean" suggestions for requests the brain
+# does not recognize. Suggestions are shown, never run.
+SUGGESTABLE_COMMANDS = (
+    "help", "who are you", "analyze project", "list files", "read file <path>",
+    "find <text>", "free up space", "status", "plan", "doctor", "quickstart",
+    "inspect", "validate", "fix", "dashboard", "checkpoint", "rollback", "changes",
+    "diff <path>", "project view", "project status", "project files",
+    "project changes", "project tasks", "project bugs", "project decisions",
+    "project clear", "git status", "git diff", "git summary", "memory",
+    "make me a website", "make me a game", "make me a React app",
+    "create a script", "create a document",
+)
+
+
 class LocalBrain:
     """Deterministic offline intent router and planner."""
 
     MAX_OUTPUT = 30_000
+    # Intents matched only by a broad keyword. A rewritten request is tried first.
+    WEAK_INTENTS = frozenset({"project"})
 
     def __init__(self, tools: WorkspaceTools) -> None:
         self.tools = tools
@@ -107,6 +124,10 @@ class LocalBrain:
     def can_handle(self, prompt: str) -> bool:
         return self._classify(prompt).confidence >= 70
 
+    def classify(self, prompt: str) -> Intent:
+        """Return the intent the local brain sees in a prompt."""
+        return self._classify(prompt)
+
     def _classify(self, prompt: str) -> Intent:
         text = " ".join(prompt.strip().split())
         if not text:
@@ -169,7 +190,7 @@ class LocalBrain:
             "create": self._create_hint,
             "project": self._project_hint,
             "empty": lambda: "ALLINAGENT: give me a task.",
-            "unknown": self._unknown,
+            "unknown": lambda: self._unknown(prompt),
         }
         return self._limit_output(handlers[intent.name]())
 
@@ -228,6 +249,14 @@ Workspace
 
 Planning
   plan                     Explain the safe local workflow.
+
+Conversation
+  hi / thanks / bye        Talk naturally; casual wording and typos are understood.
+  what time is it          Time and date.
+  what is 12 * 7           Quick arithmetic.
+  tell me a joke           A programmer joke.
+  recommend some songs     Song picks; name a vibe like chill or rock.
+  what did I just ask      Recall recent questions (needs memory on).
 
 Safety
   Reads are available by default.
@@ -347,13 +376,40 @@ NOTE: This workspace appears to be empty.
 
 Local mode never sends code or prompts to a network service."""
 
-    def _unknown(self) -> str:
-        return (
+    def _unknown(self, prompt: str = "") -> str:
+        lines = [
             "ALLINAGENT local brain does not have a deterministic handler for that "
-            "request yet. No request was sent off-machine.\n\n"
+            "request yet. No request was sent off-machine."
+        ]
+        suggestions = self.suggest(prompt)
+        if suggestions:
+            lines.append("")
+            lines.append("Did you mean:")
+            lines.extend(f"  {command}" for command in suggestions)
+        lines.append("")
+        lines.append(
             "Try 'help' for available commands, or explicitly use --llm for "
             "optional external reasoning."
         )
+        return "\n".join(lines)
+
+    def suggest(self, prompt: str, limit: int = 3) -> list[str]:
+        """Return known commands that look close to a prompt, best first."""
+        text = " ".join(prompt.lower().split())
+        if not text:
+            return []
+        words = [word for word in re.findall(r"[a-z]+", text) if len(word) >= 3]
+        scored: list[tuple[float, int, str]] = []
+        for order, command in enumerate(SUGGESTABLE_COMMANDS):
+            key = command.split(" <")[0].lower()
+            first = key.split()[0]
+            whole = SequenceMatcher(None, text, key).ratio()
+            word = max((SequenceMatcher(None, w, first).ratio() for w in words), default=0.0)
+            score = max(whole if whole >= 0.75 else 0.0, word if word >= 0.8 else 0.0)
+            if score:
+                scored.append((score, -order, command))
+        scored.sort(reverse=True)
+        return [command for _, _, command in scored[:limit]]
 
     def _create_hint(self) -> str:
         return (

@@ -5,6 +5,28 @@
 **An independent, local-first AI creation and development agent.**
 Turn your ideas into real projects — websites, games, scripts, documents, React apps, and existing-repository code changes — all on your machine.
 
+## What's New Since v1.4.0
+
+### Smarter Conversation
+
+The local brain now talks naturally instead of answering "no handler" to everyday messages:
+
+- **Small talk:** greetings (time-of-day aware, and they mention your current project), thanks, "how are you", goodbyes, and jokes.
+- **Song recommendations:** `recommend some songs` gives five picks, led by a featured track. Name a vibe (chill, focus, upbeat, pop, rock, hip-hop, electronic) to steer the rest.
+- **Quick answers:** the time and date, and arithmetic such as `what is 15% of 80`, `7 times 6` or `2^10`, worked out by a safe evaluator that never runs code.
+- **Recall:** `what did I just ask` and `what did we talk about` read your local conversation memory (unavailable with `--no-memory`).
+- **Casual wording and typos:** requests like `can you read README.md please`, `where is TODO`, `what's in this folder`, `lsit files` or `mkae me a website` are understood. ALLINAGENT says how it read them (`Understood as: "list files"`) before running the command.
+- **Safe by design:** typo correction only aims at read-only and creation commands. Commands that change or remove work, such as `rollback`, `fix` or `project clear`, are offered as "Did you mean" suggestions and never run automatically.
+- **Explain:** in the REPL, `explain <prompt>` shows how a prompt will be understood without running it.
+- `exit`, `quit`, `bye` and `goodbye` all leave the REPL.
+
+When an external model is enabled with `--llm`, small talk goes to the model as before.
+
+### Fixes
+
+- `--llm` mode works again: a syntax slip in `llm.py` stopped the module from loading, so every external request fell back to the local brain.
+- Text search (`find`, `grep`) skips ALLINAGENT's own memory and checkpoint files, so results show only your project.
+
 ## What's New in v1.4.0
 
 This release adds repo-aware coding workflows, building on the Git integration, real auto-fixers, React/Vite scaffolding, project dashboard, and enhanced project memory introduced in v1.3.0.
@@ -186,6 +208,7 @@ Agent (orchestrator)
 |---|---|
 | `agent.py` | Main orchestration — routes requests through the full pipeline |
 | `understanding.py` | Request analyzer — natural language to structured TaskSpec |
+| `conversation.py` | Small talk, quick answers, and rewriting casual or misspelled requests |
 | `inspector.py` | Project inspection — detects type, languages, frameworks, deps |
 | `checkpoint.py` | Checkpoint/rollback system — snapshot, restore, diff |
 | `autoloop.py` | Autonomous build-test-fix loop with bounded retries |
@@ -329,6 +352,7 @@ allinagent doctor
 | `--no-color` | Disable colored output |
 | `--no-memory` | Disable memory storage |
 | `--json` | Output as JSON (one-shot mode) |
+| `--no-browser` | Never open links in a web browser; print them instead |
 
 ## Commands
 
@@ -385,6 +409,7 @@ ALLINAGENT is safe-by-default:
 | `ALLINAGENT_MODEL` | Model name | No |
 | `OPENAI_API_KEY` | Fallback API key | No |
 | `NO_COLOR` | Disable colored output | No |
+| `ALLINAGENT_NO_BROWSER` | Never open links in a web browser | No |
 
 ### Workspace Config
 
@@ -399,6 +424,7 @@ ALLINAGENT/
 │   ├── __main__.py
 │   ├── agent.py             (orchestrator)
 │   ├── understanding.py      (request analyzer)
+│   ├── conversation.py      (small talk and request understanding)
 │   ├── inspector.py         (project inspection)
 │   ├── checkpoint.py        (checkpoint/rollback)
 │   ├── autoloop.py          (build-test-fix loop)
