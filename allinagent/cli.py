@@ -314,6 +314,7 @@ Conversation:
   what time is it            Time and date
   what is 12 * 7             Quick arithmetic
   tell me a joke             A programmer joke
+  recommend some songs       Song picks (try chill, focus, rock...)
   what did I just ask        Recall recent questions
 
 Creation commands:

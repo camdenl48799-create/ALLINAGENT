@@ -1,6 +1,7 @@
 """Tests for ALLINAGENT's conversational layer and request understanding."""
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -441,3 +442,100 @@ def test_llm_module_imports():
 
     importlib.reload(llm)
     assert any(tool["function"]["name"] == "delete_file" for tool in llm.TOOLS)
+
+
+# --- Song recommendations ---------------------------------------------------------
+
+FEATURED_URL = (
+    "https://open.spotify.com/track/4FFP14arqLxRICNwxafAlc"
+    "?si=EasSy2YpSoKyzp9ULcjXWw&utm_source=copy-link"
+)
+
+
+def test_featured_song_url_is_exact():
+    from allinagent.conversation import FEATURED_SONG_URL
+
+    assert FEATURED_SONG_URL == FEATURED_URL
+
+
+@pytest.mark.parametrize("prompt", [
+    "give me some song recommendations",
+    "Give me some song recommendations!",
+    "recommend me some songs",
+    "any song recs?",
+    "what should I listen to?",
+    "suggest some music",
+    "can you recommend a song",
+    "song recommendations please",
+    "music recommendations",
+    "got any good songs?",
+    "what are some good songs",
+    "hey allinagent, recommend some songs",
+    "what's your favorite song",
+])
+def test_song_recommendations_include_featured_track(workspace: Path, prompt: str):
+    opener = FakeOpener()
+    result = make_agent(workspace, opener).run(prompt)
+    assert FEATURED_URL in result
+    assert opener.urls == []
+
+
+def test_featured_track_is_first_of_five(workspace: Path):
+    result = make_agent(workspace).run("give me some song recommendations")
+    items = [line.strip() for line in result.splitlines() if re.match(r"\s+\d\.", line)]
+    assert len(items) == 5
+    assert items[0].startswith("1.") and FEATURED_URL in items[0]
+    assert len(set(items)) == 5
+
+
+@pytest.mark.parametrize("prompt,genre", [
+    ("recommend some rock songs", "rock"),
+    ("give me chill music recommendations", "chill"),
+    ("suggest songs for coding", "focus"),
+    ("any hip hop song recs", "hip-hop"),
+    ("recommend some edm tracks", "electronic"),
+    ("recommend me some pop songs", "pop"),
+    ("songs for the gym", "upbeat"),
+])
+def test_song_recommendations_follow_genre(workspace: Path, prompt: str, genre: str):
+    from allinagent.conversation import SONGS
+
+    result = make_agent(workspace).run(prompt)
+    assert FEATURED_URL in result
+    listed = [song for song in SONGS[genre] if song in result]
+    assert len(listed) == 4
+
+
+def test_song_recommendations_vary(workspace: Path):
+    import random
+
+    picks = set()
+    for seed in range(6):
+        conv = Conversation(workspace, rng=random.Random(seed))
+        picks.add(conv.respond("recommend some songs").text)
+    assert len(picks) > 1
+
+
+@pytest.mark.parametrize("prompt", [
+    "recommend a music library for python",
+    "add a music page to my website",
+    "make me a music player app",
+    "find songs.txt",
+])
+def test_song_recommendations_do_not_steal_coding_requests(workspace: Path, prompt: str):
+    assert FEATURED_URL not in make_agent(workspace).run(prompt)
+
+
+def test_song_recommendations_work_in_llm_mode(workspace: Path, monkeypatch):
+    import allinagent.llm as llm
+
+    def boom(*args, **kwargs):
+        raise AssertionError("the model must not be called")
+
+    monkeypatch.setattr(llm, "run_llm", boom)
+    agent = make_agent(workspace, use_llm=True, config=Config(api_key="test-key"))
+    assert FEATURED_URL in agent.run("recommend me some songs")
+
+
+def test_explain_song_recommendations(workspace: Path):
+    assert "Conversation: music" in make_agent(workspace).explain("recommend some songs")

@@ -12,6 +12,7 @@ Turn your ideas into real projects — websites, games, scripts, documents, Reac
 The local brain now talks naturally instead of answering "no handler" to everyday messages:
 
 - **Small talk:** greetings (time-of-day aware, and they mention your current project), thanks, "how are you", goodbyes, and jokes.
+- **Song recommendations:** `recommend some songs` gives five picks, led by a featured track. Name a vibe (chill, focus, upbeat, pop, rock, hip-hop, electronic) to steer the rest.
 - **Quick answers:** the time and date, and arithmetic such as `what is 15% of 80`, `7 times 6` or `2^10`, worked out by a safe evaluator that never runs code.
 - **Recall:** `what did I just ask` and `what did we talk about` read your local conversation memory (unavailable with `--no-memory`).
 - **Casual wording and typos:** requests like `can you read README.md please`, `where is TODO`, `what's in this folder`, `lsit files` or `mkae me a website` are understood. ALLINAGENT says how it read them (`Understood as: "list files"`) before running the command.

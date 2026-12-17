@@ -255,6 +255,7 @@ Conversation
   what time is it          Time and date.
   what is 12 * 7           Quick arithmetic.
   tell me a joke           A programmer joke.
+  recommend some songs     Song picks; name a vibe like chill or rock.
   what did I just ask      Recall recent questions (needs memory on).
 
 Safety

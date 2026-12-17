@@ -3,7 +3,8 @@
 Everything here is deterministic and runs offline. It does three jobs:
 
 1. Small talk and quick answers: greetings, thanks, the time and date,
-   arithmetic, jokes, and recalling what was asked earlier in this workspace.
+   arithmetic, jokes, song recommendations, and recalling what was asked
+   earlier in this workspace.
 2. Easter eggs, such as asking ALLINAGENT what it misses.
 3. Understanding casual or misspelled requests. ``rewrite`` turns
    "can u raed README.md pls" into "read README.md" so the agent can run a
@@ -46,6 +47,72 @@ JOKES = (
     "Debugging: being the detective in a crime movie where you are also the murderer.",
     "It works on my machine. Good news: I'm local-first, so your machine is the one that counts.",
 )
+
+# Always the first song recommendation.
+FEATURED_SONG_URL = (
+    "https://open.spotify.com/track/4FFP14arqLxRICNwxafAlc"
+    "?si=EasSy2YpSoKyzp9ULcjXWw&utm_source=copy-link"
+)
+
+# Songs recommended after the featured track, by vibe.
+SONGS: dict[str, tuple[str, ...]] = {
+    "pop": (
+        "Blinding Lights - The Weeknd",
+        "Levitating - Dua Lipa",
+        "As It Was - Harry Styles",
+        "Bad Guy - Billie Eilish",
+        "Shape of You - Ed Sheeran",
+        "Flowers - Miley Cyrus",
+    ),
+    "rock": (
+        "Mr. Brightside - The Killers",
+        "Bohemian Rhapsody - Queen",
+        "Seven Nation Army - The White Stripes",
+        "Do I Wanna Know? - Arctic Monkeys",
+        "Everlong - Foo Fighters",
+        "Smells Like Teen Spirit - Nirvana",
+    ),
+    "hip-hop": (
+        "HUMBLE. - Kendrick Lamar",
+        "Lose Yourself - Eminem",
+        "SICKO MODE - Travis Scott",
+        "God's Plan - Drake",
+        "Juicy - The Notorious B.I.G.",
+        "Stronger - Kanye West",
+    ),
+    "electronic": (
+        "Strobe - deadmau5",
+        "Midnight City - M83",
+        "Get Lucky - Daft Punk ft. Pharrell Williams",
+        "Levels - Avicii",
+        "Wake Me Up - Avicii",
+        "Opus - Eric Prydz",
+    ),
+    "chill": (
+        "Sunflower - Post Malone & Swae Lee",
+        "Redbone - Childish Gambino",
+        "Electric Feel - MGMT",
+        "Space Song - Beach House",
+        "Riptide - Vance Joy",
+        "Pink + White - Frank Ocean",
+    ),
+    "focus": (
+        "Intro - The xx",
+        "Weightless - Marconi Union",
+        "Nuvole Bianche - Ludovico Einaudi",
+        "Clair de Lune - Claude Debussy",
+        "Time - Hans Zimmer",
+        "An Ending (Ascent) - Brian Eno",
+    ),
+    "upbeat": (
+        "Uptown Funk - Mark Ronson ft. Bruno Mars",
+        "Don't Stop Me Now - Queen",
+        "Eye of the Tiger - Survivor",
+        "Till I Collapse - Eminem",
+        "Can't Hold Us - Macklemore & Ryan Lewis",
+        "Titanium - David Guetta ft. Sia",
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -302,6 +369,42 @@ _ACK = _full(
 )
 _LAUGH = _full(r"lol|haha+|hehe+|lmao|rofl")
 _SORRY = _full(r"sorry|my bad|oops|whoops|my mistake")
+_MUSIC_NOUN = re.compile(r"\b(?:songs?|music|tracks?|tunes|playlists?|bangers|jams)\b")
+_MUSIC_ASK = re.compile(
+    r"\b(?:recommend\w*|recs?|suggest\w*|listen\w*|give me|got any|any good|good|great|best|some"
+    r"|favou?rite)\b"
+    r"|\b(?:songs?|music|tracks?|tunes|playlists?)\s+(?:for|to)\b"
+)
+# Words that mark a coding or project request that merely mentions music.
+_MUSIC_TECH = re.compile(
+    r"\b(?:library|libraries|package|module|api|framework|player|app|application|website|site|page"
+    r"|code|script|python|javascript|file|files|folder|database|plugin|component|feature|section"
+    r"|button|create|make|build|add|find|search|read|list|game|games|level|levels|sound|sounds"
+    r"|audio|volume|loud|louder|quiet|quieter|background|project|repo)\b"
+)
+_LISTEN = _full(
+    r"what should i (?:listen to|play|put on)(?: .*)?",
+    r"(?:give me |recommend |suggest )?something (?:good )?to listen to(?: .*)?",
+)
+_GENRES = (
+    ("hip-hop", r"\b(?:hip[\s-]?hop|rap|rapper)\b"),
+    ("electronic", r"\b(?:electronic|edm|dance|house|techno|trance|electro)\b"),
+    ("chill", r"\b(?:chill|chilled|relax\w*|calm|mellow|lo[\s-]?fi|sleepy|sleep|soft)\b"),
+    ("focus", r"\b(?:focus\w*|study\w*|coding|programming|working|work|concentrat\w*|reading)\b"),
+    ("upbeat", r"\b(?:upbeat|hype|workout|gym|running|run|party|happy|energetic|pump\w*)\b"),
+    ("rock", r"\b(?:rock|alternative|indie|grunge|punk)\b"),
+    ("pop", r"\bpop\b"),
+)
+
+
+def _is_music_request(text: str) -> bool:
+    if _LISTEN.match(text):
+        return True
+    if len(text.split()) > 12 or not _MUSIC_NOUN.search(text):
+        return False
+    return bool(_MUSIC_ASK.search(text)) and not _MUSIC_TECH.search(text)
+
+
 _RECALL_LAST = _full(
     r"what did i (?:just )?(?:ask|say|type)(?: you)?(?: last| before| earlier)?",
     r"what was my (?:last|previous) (?:question|message|request|prompt)",
@@ -521,6 +624,8 @@ class Conversation:
         for candidate in candidates:
             if _MISS.match(candidate):
                 return Reply("Prime VR.", kind="miss", open_url=PRIME_VR_URL)
+            if _is_music_request(candidate):
+                return Reply(self._songs(candidate), kind="music")
             if _RECALL_LAST.match(candidate):
                 return self._recall(memory_enabled, last_only=True)
             if _RECALL_ALL.match(candidate):
@@ -607,6 +712,26 @@ class Conversation:
         choices = [joke for joke in JOKES if joke != self._last_joke] or list(JOKES)
         self._last_joke = self._rng.choice(choices)
         return self._last_joke
+
+    def _songs(self, text: str) -> str:
+        """Recommend five songs: the featured track first, then four that fit the vibe asked for."""
+        genre = next((name for name, pattern in _GENRES if re.search(pattern, text)), None)
+        if genre:
+            pool = list(SONGS[genre])
+        else:
+            pool = list(dict.fromkeys(song for songs in SONGS.values() for song in songs))
+        picks = self._rng.sample(pool, 4)
+        if re.search(r"\bfavou?rite\b", text):
+            header = "My favorite right now is the first one. A few more I love:"
+        elif genre:
+            header = f"Here are some {genre} songs worth a listen:"
+        else:
+            header = "Here are some songs worth a listen:"
+        lines = [header, "", f"  1. My top pick: {FEATURED_SONG_URL}"]
+        lines.extend(f"  {number}. {song}" for number, song in enumerate(picks, 2))
+        lines.append("")
+        lines.append("Want a different vibe? Ask for chill, focus, upbeat, pop, rock, hip-hop or electronic songs.")
+        return "\n".join(lines)
 
     def _math(self, shown: str, expression: str) -> Reply:
         try:
