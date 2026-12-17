@@ -5,10 +5,13 @@ Architecture:
   -> Validators -> Fixers -> Memory/Project -> Checkpoints -> Git
 """
 from __future__ import annotations
+import os
 from pathlib import Path
+from typing import Callable
 from .autoloop import AutonomousLoop, LoopConfig
 from .checkpoint import CheckpointManager
 from .config import Config
+from .conversation import Conversation, Reply, open_in_browser
 from .creator import Creator
 from .dashboard import DashboardGenerator
 from .document_builder import DocumentBuilder
@@ -30,7 +33,8 @@ from .website_builder import WebsiteBuilder
 
 class Agent:
     def __init__(self, workspace: Path, *, dry_run=False, allow_write=False,
-                 allow_shell=False, use_llm=False, config=None, max_steps=8):
+                 allow_shell=False, use_llm=False, config=None, max_steps=8,
+                 url_opener: Callable[[str], bool] | None = None):
         self.workspace = workspace.resolve()
         self.tools = WorkspaceTools(self.workspace, dry_run=dry_run,
                                     allow_write=allow_write, allow_shell=allow_shell)
@@ -56,11 +60,66 @@ class Agent:
         self.max_steps = max(1, max_steps)
         self.memory_enabled = True
         self.version = "1.4.0"
+        self.conversation = Conversation(self.workspace, memory=self.memory,
+                                         project=self.project, tools=self.tools)
+        self.open_links = not os.getenv("ALLINAGENT_NO_BROWSER")
+        self._url_opener = url_opener or open_in_browser
 
     def run(self, prompt: str) -> str:
         if not prompt.strip():
             return "ALLINAGENT: give me a task."
 
+        reply = self.conversation.respond(prompt, smalltalk=not self._llm_active(),
+                                          memory_enabled=self.memory_enabled)
+        if reply is not None:
+            result = self._deliver(reply)
+            self._remember(prompt, result)
+            return result
+
+        return self._route(prompt)
+
+    def explain(self, prompt: str) -> str:
+        """Show how ALLINAGENT would understand a prompt, without running it."""
+        lines = [self.local_brain.explain_intent(prompt)]
+        reply = self.conversation.respond(prompt, smalltalk=not self._llm_active(),
+                                          memory_enabled=self.memory_enabled)
+        if reply is not None:
+            lines.append(f"Conversation: {reply.kind}")
+        else:
+            rewritten = self.conversation.rewrite(prompt)
+            if rewritten:
+                lines.append(f'Understood as: "{rewritten}"')
+        return "\n".join(lines)
+
+    def _llm_active(self) -> bool:
+        return bool(self.use_llm and self.config.has_llm)
+
+    def _remember(self, prompt: str, result: str) -> None:
+        if getattr(self, "memory_enabled", True):
+            self.memory.remember(prompt, result)
+
+    def _deliver(self, reply: Reply) -> str:
+        """Turn a conversational reply into text, opening its link if it has one."""
+        url = reply.open_url
+        if not url:
+            return reply.text
+        if not self.open_links:
+            return f"{reply.text}\nListen here: {url}"
+        try:
+            opened = bool(self._url_opener(url))
+        except Exception:
+            opened = False
+        if opened:
+            return f"{reply.text}\nOpening it in your browser: {url}"
+        return f"{reply.text}\nI couldn't open a browser here, so here's the link: {url}"
+
+    def _route(self, prompt: str, *, allow_rewrite: bool = True) -> str | None:
+        """Send a task to the right handler.
+
+        With allow_rewrite False this is a second attempt with a rewritten
+        prompt: it returns None instead of an "I don't know" answer, and does
+        not save to memory (the caller saves the original prompt).
+        """
         lower = prompt.strip().lower()
 
         # --- Checkpoint commands ---
@@ -177,20 +236,40 @@ class Agent:
             if spec.is_followup():
                 return self.creator._handle_followup(spec.followup_type, dict(actions=spec.actions), prompt)
 
-        # --- Existing local brain / LLM flow ---
-        if self.local_brain.can_handle(prompt) or not self.use_llm or not self.config.has_llm:
+        # --- Local brain / LLM flow ---
+        intent = self.local_brain.classify(prompt)
+        llm_active = self._llm_active()
+        if intent.confidence >= 70 and (intent.name not in self.local_brain.WEAK_INTENTS or llm_active):
             result = self.local_brain.run(prompt)
-        else:
+        elif llm_active:
             try:
                 from .llm import run_llm
                 result = run_llm(prompt, tools=self.tools, config=self.config, max_steps=self.max_steps)
             except Exception as exc:
                 result = ("ALLINAGENT external model failed safely; falling back to local brain.\n"
                           f"Reason: {exc}\n\n" + self.local_brain.run(prompt))
+        elif not allow_rewrite:
+            return None
+        else:
+            result = self._understand(prompt)
 
-        if hasattr(self, 'memory_enabled') and self.memory_enabled:
-            self.memory.remember(prompt, result)
+        if allow_rewrite:
+            self._remember(prompt, result)
         return result
+
+    def _understand(self, prompt: str) -> str:
+        """Retry a request the local brain did not recognize, rewritten as a known command.
+
+        Casual wording and typos ("can u lsit files pls") become a command
+        ("list files"). The answer says how the request was understood. If no
+        rewrite works, the local brain explains and suggests close commands.
+        """
+        candidate = self.conversation.rewrite(prompt)
+        if candidate:
+            inner = self._route(candidate, allow_rewrite=False)
+            if inner is not None:
+                return f'Understood as: "{candidate}"\n\n{inner}'
+        return self.local_brain.run(prompt)
 
     def _handle_repo_coding(self, prompt: str) -> str:
         """Code an existing repository through the optional model tool loop."""
