@@ -15,7 +15,7 @@ TOOLS = [
  {"type":"function","function":{"name":"write_files","description":"Write multiple files at once","parameters":{"type":"object","properties":{"files":{"type":"object","additionalProperties":{"type":"string"}}},"required":["files"]}}},
  {"type":"function","function":{"name":"create_dir","description":"Create a directory","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}},
  {"type":"function","function":{"name":"rename_file","description":"Rename or move a file","parameters":{"type":"object","properties":{"old_path":{"type":"string"},"new_path":{"type":"string"}},"required":["old_path","new_path"]}}},
- {"type":"function","function":{"name":"delete_file","description":"Delete a file or directory","parameters":{"type":"object","properties":{"path":{"type":"string"},"confirm":{"type":"boolean","default":false}},"required":["path"]}}},
+ {"type":"function","function":{"name":"delete_file","description":"Delete a file or directory","parameters":{"type":"object","properties":{"path":{"type":"string"},"confirm":{"type":"boolean","default":False}},"required":["path"]}}},
  {"type":"function","function":{"name":"search_text","description":"Search workspace text","parameters":{"type":"object","properties":{"needle":{"type":"string"}},"required":["needle"]}}},
  {"type":"function","function":{"name":"run_shell","description":"Run a workspace command; requires shell permission","parameters":{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}}},
 ]
